@@ -393,6 +393,12 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
   .g-dash .wide-2{grid-column:span 1}
 }
 </style>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#8d22e0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Kas Ayaral">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
 </head>
 <body>
 <!-- Layar PIN Masuk Aplikasi -->
@@ -2064,6 +2070,15 @@ document.addEventListener('pointermove',e=>{
 });
 
 init();
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js')
+        .then((reg) => console.log('SW aktif:', reg.scope))
+        .catch((err) => console.error('SW gagal:', err));
+    });
+  }
 </script>
 </body>
 </html>
