@@ -454,30 +454,31 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
 </style>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="./manifest.json">
- <style id="desktop-input-3cols">
+<style id="desktop-input-3cols">
 @media(min-width:960px){
   .blk-grid{
     display:grid !important;
     grid-template-columns:repeat(3, minmax(0, 1fr)) !important;
-    grid-template-areas:
-      "jenis  kat  cat"
-      "tgl    sub  nom"
-      "rek    sub  nom";
+    grid-template-rows:auto auto auto !important;
+    grid-auto-flow:column !important;
     gap:14px 18px !important;
     align-items:start !important;
   }
-  .blk-grid > *{
+  .blk-grid .span-2{
     grid-column:auto !important;
-    grid-row:auto !important;
-    margin-top:0 !important;
   }
-  .blk-grid .fld-jenis{grid-area:jenis}
-  .blk-grid .fld-tgl{grid-area:tgl}
-  .blk-grid .fld-rek{grid-area:rek}
-  .blk-grid .fld-kat{grid-area:kat}
-  .blk-grid .fld-sub{grid-area:sub}
-  .blk-grid .fld-cat{grid-area:cat}
-  .blk-grid .fld-nom{grid-area:nom}
+  /* Kolom 1: Jenis Aktivitas (baris 1), Tanggal (baris 2), Rekening (baris 3) */
+  .blk-grid > .fld:nth-child(1){grid-column:1;grid-row:1}
+  .blk-grid > .fld:nth-child(2){grid-column:1;grid-row:2}
+  .blk-grid > .fld:nth-child(3){grid-column:1;grid-row:3}
+
+  /* Kolom 2: Kategori (baris 1), Sub-Kategori (baris 2) */
+  .blk-grid > .fld:nth-child(4){grid-column:2;grid-row:1}
+  .blk-grid > .fld:nth-child(5){grid-column:2;grid-row:2}
+
+  /* Kolom 3: Catatan (baris 1), Nominal (baris 2) */
+  .blk-grid > .fld:nth-child(6){grid-column:3;grid-row:1}
+  .blk-grid > .fld:nth-child(7){grid-column:3;grid-row:2}
 }
 </style>
 </head>
