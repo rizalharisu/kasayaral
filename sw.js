@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kas-ayaral-v3';
+const CACHE_NAME = 'kas-ayaral-v4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
