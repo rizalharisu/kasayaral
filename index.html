@@ -454,35 +454,79 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
 </style>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="./manifest.json">
-<style id="desktop-input-3cols">
-@media(min-width:960px){
-  .blk-grid{
-    display:grid !important;
-    grid-template-columns:repeat(3, minmax(0, 1fr)) !important;
-    grid-template-rows:auto auto auto !important;
-    grid-auto-flow:column !important;
-    gap:14px 18px !important;
-    align-items:start !important;
-  }
-  .blk-grid .span-2{
-    grid-column:auto !important;
-  }
-  /* Kolom 1: Jenis Aktivitas (baris 1), Tanggal (baris 2), Rekening (baris 3) */
-  .blk-grid > .fld:nth-child(1){grid-column:1;grid-row:1}
-  .blk-grid > .fld:nth-child(2){grid-column:1;grid-row:2}
-  .blk-grid > .fld:nth-child(3){grid-column:1;grid-row:3}
-
-  /* Kolom 2: Kategori (baris 1), Sub-Kategori (baris 2) */
-  .blk-grid > .fld:nth-child(4){grid-column:2;grid-row:1}
-  .blk-grid > .fld:nth-child(5){grid-column:2;grid-row:2}
-
-  /* Kolom 3: Catatan (baris 1), Nominal (baris 2) */
-  .blk-grid > .fld:nth-child(6){grid-column:3;grid-row:1}
-  .blk-grid > .fld:nth-child(7){grid-column:3;grid-row:2}
-}
-</style>
 </head>
 <body>
+  <script id="desktop-3col-flex-layout">
+(function(){
+  const DESK_Q = window.matchMedia('(min-width:960px)');
+
+  function syncDesktopColumns(){
+    const isDesk = DESK_Q.matches;
+    document.querySelectorAll('.blk-grid').forEach(grid => {
+      if (isDesk) {
+        if (grid.dataset.col3Ready === '1') return;
+        const flds = Array.from(grid.children).filter(el => el.classList && el.classList.contains('fld'));
+        if (flds.length < 7) return;
+
+        const col1 = document.createElement('div');
+        col1.className = 'desk-col desk-col-1';
+        col1.style.cssText = 'display:flex;flex-direction:column;gap:12px;min-width:0;align-self:start';
+
+        const col2 = document.createElement('div');
+        col2.className = 'desk-col desk-col-2';
+        col2.style.cssText = 'display:flex;flex-direction:column;gap:12px;min-width:0;align-self:start';
+
+        const col3 = document.createElement('div');
+        col3.className = 'desk-col desk-col-3';
+        col3.style.cssText = 'display:flex;flex-direction:column;gap:12px;min-width:0;align-self:start';
+
+        // Kolom 1: Jenis Aktivitas (1), Tanggal (2), Rekening (3)
+        col1.append(flds[0], flds[1], flds[2]);
+        // Kolom 2: Kategori (4), Sub-Kategori (5)
+        col2.append(flds[3], flds[4]);
+        // Kolom 3: Catatan (6), Nominal (7)
+        col3.append(flds[5], flds[6]);
+
+        grid.style.setProperty('display', 'grid', 'important');
+        grid.style.setProperty('grid-template-columns', 'repeat(3, minmax(0, 1fr))', 'important');
+        grid.style.setProperty('gap', '18px', 'important');
+        grid.style.setProperty('align-items', 'start', 'important');
+
+        grid.append(col1, col2, col3);
+        grid.dataset.col3Ready = '1';
+      } else {
+        if (grid.dataset.col3Ready !== '1') return;
+        const cols = Array.from(grid.querySelectorAll(':scope > .desk-col'));
+        cols.forEach(col => {
+          while (col.firstChild) {
+            grid.insertBefore(col.firstChild, col);
+          }
+          col.remove();
+        });
+        grid.style.removeProperty('display');
+        grid.style.removeProperty('grid-template-columns');
+        grid.style.removeProperty('gap');
+        grid.style.removeProperty('align-items');
+        delete grid.dataset.col3Ready;
+      }
+    });
+  }
+
+  const obs = new MutationObserver(() => {
+    if (DESK_Q.matches) syncDesktopColumns();
+  });
+
+  function boot(){
+    syncDesktopColumns();
+    obs.observe(document.getElementById('m') || document.body, { childList: true, subtree: true });
+    if (DESK_Q.addEventListener) DESK_Q.addEventListener('change', syncDesktopColumns);
+    else DESK_Q.addListener(syncDesktopColumns);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
 <!-- Layar PIN Masuk Aplikasi -->
 <div id="pinOv" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
   <div class="pin-card">
