@@ -454,25 +454,30 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
 </style>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="./manifest.json">
-  <style id="desktop-input-fix">
+  <style id="desktop-input-3x3">
 @media(min-width:960px){
   .blk-grid{
-    grid-template-columns:1.05fr 1.25fr 1.2fr !important;
+    display:grid !important;
+    grid-template-columns:repeat(3, minmax(0, 1fr)) !important;
+    grid-template-areas:
+      "jenis   tgl     rek"
+      "kat     sub     cat"
+      "nom     nom     nom" !important;
     gap:14px 18px !important;
     align-items:start !important;
   }
-  .blk-grid .span-2{
+  .blk-grid > *{
     grid-column:auto !important;
+    grid-row:auto !important;
+    margin-top:0 !important;
   }
-  .blk-grid .fld-jenis{grid-column:1;grid-row:1}
-  .blk-grid .fld-tgl{grid-column:1;grid-row:1;margin-top:74px}
-  .blk-grid .fld-rek{grid-column:2;grid-row:1}
-  .blk-grid .fld-rek .ch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-  .blk-grid .fld-rek .ch button{flex:none;min-width:0}
-  .blk-grid .fld-kat{grid-column:3;grid-row:1}
-  .blk-grid .fld-sub{grid-column:1;grid-row:2}
-  .blk-grid .fld-cat{grid-column:2;grid-row:2}
-  .blk-grid .fld-nom{grid-column:3;grid-row:2}
+  .blk-grid .fld-jenis{grid-area:jenis}
+  .blk-grid .fld-tgl{grid-area:tgl}
+  .blk-grid .fld-rek{grid-area:rek}
+  .blk-grid .fld-kat{grid-area:kat}
+  .blk-grid .fld-sub{grid-area:sub}
+  .blk-grid .fld-cat{grid-area:cat}
+  .blk-grid .fld-nom{grid-area:nom}
 }
 </style>
 </head>
