@@ -660,6 +660,20 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
   </div>
 </div>
 
+<!-- Modal Rincian Budget per Sub-Kategori -->
+<div class="modal-ov" id="subBudgetModal">
+  <div class="modal-box sm">
+    <div class="modal-hd">
+      <div>
+        <strong id="subBudgetTitle" style="font-size:17px">Detil Budget Sub-Kategori</strong>
+        <div class="mu" id="subBudgetSub">Isi nominal per sub-kategori untuk menghitung total kategori</div>
+      </div>
+      <button type="button" class="bt2 bt-sm" data-close="subBudgetModal">✕ Tutup</button>
+    </div>
+    <div id="subBudgetBody"></div>
+  </div>
+</div>
+
 <div id="kp">
   <div>
     <div id="kd">0</div>
@@ -714,6 +728,7 @@ let rwCache=[];
 let homePeriodTrx=[];
 let lastArusKas=[];
 let editingAssetId='';
+let subBudgetDraft={};
 let isBusy=false;
 
 const CACHE={dash:{},rw:{}};
@@ -928,7 +943,7 @@ function loadInitCache(){
 function applyInitData(res,targetPage=null){
   D=res;
   saveInitCache(res);
-  nm();drawWho();
+  nm();syncSubBudgetDraft();drawWho();
   if(!sc||!cats('Keluar').includes(sc))sc=cats('Keluar')[0]||'';
   const draft=loadDraft();
   if(!rows.length){
@@ -953,7 +968,7 @@ async function syncInitInBackground(){
     D=res;
     saveInitCache(res);
     clearDataCache();
-    nm();drawWho();
+    nm();if(page!=='set')syncSubBudgetDraft();drawWho();
     if(!sc)sc=cats('Keluar')[0]||'';
     if(page==='home'||page==='set')render();
   }catch(e){}
@@ -963,7 +978,7 @@ async function loadInitWithPin(btn=null){
   const cached=loadInitCache();
   if(cached&&!btn){
     D=cached;
-    nm();drawWho();
+    nm();syncSubBudgetDraft();drawWho();
     if(!sc)sc=cats('Keluar')[0]||'';
     const draft=loadDraft();
     if(draft)rows=draft;else newRow();
@@ -1009,12 +1024,31 @@ const nm=()=>{
   D.rekening.forEach((r,i)=>{r.nama=r.nama||def[i]||('Rekening '+(i+1))});
   if(!D.aset)D.aset={hargaEmas:0,total:0,items:[]};
   if(!Array.isArray(D.aset.items))D.aset.items=[];
+  if(!D.subBudget||typeof D.subBudget!=='object')D.subBudget={};
 };
+function cloneSubBudget(src){
+  const out={};
+  if(!src||typeof src!=='object')return out;
+  Object.keys(src).forEach(k=>{
+    const m=src[k];
+    if(!m||typeof m!=='object')return;
+    const clean={};
+    Object.keys(m).forEach(s=>{
+      const v=Number(m[s])||0;
+      if(v>0)clean[s]=v;
+    });
+    if(Object.keys(clean).length)out[k]=clean;
+  });
+  return out;
+}
+function syncSubBudgetDraft(){subBudgetDraft=cloneSubBudget(D&&D.subBudget)}
 const upd=r=>{
   D={...D,...(r.init||{})};
   if(r.budget)D.budget=r.budget;
+  if(r.subBudget)D.subBudget=r.subBudget;
   if(r.aset)D.aset=r.aset;
   nm();
+  if(r.subBudget||(r.init&&r.init.subBudget))syncSubBudgetDraft();
   saveInitCache(D);
   clearDataCache();
 };
@@ -1042,6 +1076,7 @@ const subs=(j,k)=>k?act(j,k).map(m=>m.sub):[];
 $('#nav').onclick=e=>{const b=e.target.closest('[data-p]');if(b)go(b.dataset.p)};
 function go(p){
   page=p;
+  if(p==='set')syncSubBudgetDraft();
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));
   const hdTitle=$('#hdPageTitle');
   if(hdTitle)hdTitle.textContent=PAGE_TITLES[p]||'Dashboard';
@@ -2221,12 +2256,102 @@ function calcBudgetTotal(){
   if(out)out.textContent='Rp '+fm(sum);
 }
 
+function sumSubMap(m){
+  return m?Object.values(m).reduce((s,v)=>s+(Number(v)||0),0):0;
+}
+
+function updateBudgetDetBtn(kat){
+  const btn=[...M.querySelectorAll('[data-bdet]')].find(b=>b.dataset.bdet===kat);
+  if(!btn)return;
+  const subMap=subBudgetDraft[kat]||{};
+  const cnt=Object.keys(subMap).filter(s=>Number(subMap[s])>0).length;
+  btn.textContent=cnt?`Detil (${cnt})`:'Detil';
+  btn.style.background=cnt?'var(--pr-bg)':'';
+  btn.style.borderColor=cnt?'var(--pr)':'';
+  btn.style.color=cnt?'var(--pr)':'';
+}
+
+function openSubBudgetModal(kat){
+  const activeSubs=subs('Keluar',kat);
+  const savedMap=subBudgetDraft[kat]||{};
+  const extraSubs=Object.keys(savedMap).filter(s=>Number(savedMap[s])>0&&!activeSubs.includes(s));
+  const list=activeSubs.concat(extraSubs);
+  $('#subBudgetTitle').textContent='Detil Budget: '+kat;
+  $('#subBudgetSub').textContent='Isi rincian per sub-kategori lalu klik Terapkan';
+  if(!list.length){
+    $('#subBudgetBody').innerHTML='<p class="mu">Belum ada sub-kategori aktif pada kategori ini.</p>';
+    $('#subBudgetModal').classList.add('show');
+    return;
+  }
+  const calcModalSum=()=>{
+    let tot=0;
+    $('#subBudgetBody').querySelectorAll('[data-sb]').forEach(el=>{tot+=parseNum(el.value)});
+    const box=$('#subBudgetSum');
+    if(box)box.textContent='Rp '+fm(tot);
+    return tot;
+  };
+  $('#subBudgetBody').innerHTML=`
+    <div class="bdg-sum">
+      <span>Total ${esc(kat)}</span>
+      <b class="num" id="subBudgetSum">Rp 0</b>
+    </div>
+    ${list.map(s=>{
+      const val=Number(savedMap[s])||0;
+      const isHidden=extraSubs.includes(s);
+      return`<div class="ln" style="margin-top:9px;gap:8px">
+        <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s)}${isHidden?' <small class="mu">(Sembunyi)</small>':''}</span>
+        <div class="nom-box" style="width:144px;flex:none">
+          <span class="nom-prefix" style="font-size:13px;left:10px">Rp</span>
+          <input type="text" inputmode="numeric" data-sb="${esc(s)}" value="${val?fm(val):''}" placeholder="0" style="width:100%;padding:8px 10px 8px 32px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums">
+        </div>
+      </div>`;
+    }).join('')}
+    <div class="act" style="margin-top:16px">
+      <button type="button" class="bt2" id="sbClearBtn" style="flex:1">Kosongkan</button>
+      <button type="button" class="bt" id="sbApplyBtn" style="flex:2">Terapkan</button>
+    </div>`;
+  calcModalSum();
+  $('#subBudgetBody').querySelectorAll('[data-sb]').forEach(el=>{
+    el.oninput=()=>{
+      const num=parseNum(el.value);
+      el.value=num?fm(num):'';
+      calcModalSum();
+    };
+  });
+  $('#sbClearBtn').onclick=()=>{
+    $('#subBudgetBody').querySelectorAll('[data-sb]').forEach(el=>{el.value=''});
+    calcModalSum();
+  };
+  $('#sbApplyBtn').onclick=()=>{
+    const clean={};
+    let tot=0;
+    $('#subBudgetBody').querySelectorAll('[data-sb]').forEach(el=>{
+      const v=parseNum(el.value);
+      if(v>0){clean[el.dataset.sb]=v;tot+=v}
+    });
+    if(Object.keys(clean).length)subBudgetDraft[kat]=clean;
+    else delete subBudgetDraft[kat];
+    const katInput=[...M.querySelectorAll('[data-b]')].find(el=>el.dataset.b===kat);
+    if(katInput)katInput.value=tot?fm(tot):'';
+    updateBudgetDetBtn(kat);
+    calcBudgetTotal();
+    $('#subBudgetModal').classList.remove('show');
+    toast(tot?`Total ${kat}: Rp ${fm(tot)} (klik Simpan Budget untuk menyimpan)`:`Rincian ${kat} dikosongkan`);
+  };
+  $('#subBudgetModal').classList.add('show');
+}
+
 function settings(){
   const kk=[...new Set(D.master.map(m=>m.kategori))];
   const ms=D.master.filter(m=>m.kategori===sc);
   const keluar=ms[0]&&ms[0].jenis==='Keluar';
   const katBudget=cats('Keluar');
-  const initTot=katBudget.reduce((s,k)=>s+(Number(D.budget[k])||0),0);
+  const getKatVal=k=>{
+    const subMap=k!=='Target Tabungan'?subBudgetDraft[k]:null;
+    const subCnt=subMap?Object.keys(subMap).filter(s=>Number(subMap[s])>0).length:0;
+    return subCnt?sumSubMap(subMap):(Number(D.budget[k])||0);
+  };
+  const initTot=katBudget.reduce((s,k)=>s+getKatVal(k),0);
 
   const aset=D.aset||{hargaEmas:0,total:0,items:[]};
   const edItem=(aset.items||[]).find(x=>x.id===editingAssetId)||null;
@@ -2239,12 +2364,18 @@ function settings(){
         <span>Total Alokasi Pengeluaran / Bulan</span>
         <b class="num" id="bdgTotalVal">Rp ${fm(initTot)}</b>
       </div>
-      <small>Kosongkan kolom jika kategori tidak memakai batas budget. (Target Tabungan tidak dihitung dalam total pengeluaran).</small>
+      <small>Isi nominal langsung atau klik <b>Detil</b> untuk merinci per sub-kategori. Kosongkan jika tanpa batas budget. (Target Tabungan tidak dihitung dalam total pengeluaran).</small>
       ${katBudget.concat(['Target Tabungan']).map(k=>{
-        const val=Number(D.budget[k])||0;
-        return`<div class="ln" style="margin-top:10px">
-          <span style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(k)}</span>
-          <div class="nom-box" style="width:158px;flex:none">
+        const isTarget=k==='Target Tabungan';
+        const subMap=!isTarget?(subBudgetDraft[k]||{}):{};
+        const subCnt=Object.keys(subMap).filter(s=>Number(subMap[s])>0).length;
+        const val=getKatVal(k);
+        return`<div class="ln" style="margin-top:10px;gap:8px">
+          <div style="flex:1;min-width:0;display:flex;align-items:center;gap:6px">
+            <span style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(k)}</span>
+            ${!isTarget?`<button type="button" class="bt2 bt-sm" data-bdet="${esc(k)}" style="${subCnt?'background:var(--pr-bg);border-color:var(--pr);color:var(--pr)':''}">${subCnt?`Detil (${subCnt})`:'Detil'}</button>`:''}
+          </div>
+          <div class="nom-box" style="width:136px;flex:none">
             <span class="nom-prefix" style="font-size:13px;left:10px">Rp</span>
             <input type="text" inputmode="numeric" data-b="${esc(k)}" value="${val?fm(val):''}" placeholder="0" style="width:100%;padding:8px 10px 8px 32px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums">
           </div>
@@ -2449,6 +2580,10 @@ M.onclick=async e=>{
     return;
   }
 
+  if(t.dataset.bdet){
+    return openSubBudgetModal(t.dataset.bdet);
+  }
+
   const a=t.dataset.a;if(!a)return;
   if(a==='add'){
     newRow(rows[rows.length-1]);inputP();
@@ -2467,7 +2602,7 @@ M.onclick=async e=>{
       b[x.dataset.b]=raw===''?'':Number(raw);
     });
     await runAction({msg:'Menyimpan budget bulanan...',btn:t,btnLabel:'Menyimpan...'},async()=>{
-      const x=await post({action:'saveBudget',budget:b});
+      const x=await post({action:'saveBudget',budget:b,subBudget:subBudgetDraft});
       if(x.error)return toast(x.error);upd(x);toast('Budget bulanan tersimpan');
     });
   }else if(a==='as'){
@@ -2508,8 +2643,13 @@ M.onchange=async e=>{
 M.oninput=e=>{
   const t=e.target,f=t.dataset.f,blk=t.closest('.blk'),r=blk?rows[+blk.dataset.i]:null;
   if(t.dataset.b!==undefined){
+    const k=t.dataset.b;
     const num=parseNum(t.value);
     t.value=num?fm(num):'';
+    if(subBudgetDraft[k]&&num!==sumSubMap(subBudgetDraft[k])){
+      delete subBudgetDraft[k];
+      updateBudgetDetBtn(k);
+    }
     return calcBudgetTotal();
   }
   if(f==='cat'&&r){r.cat=t.value;saveDraft()}
