@@ -1026,6 +1026,22 @@ const nm=()=>{
   if(!Array.isArray(D.aset.items))D.aset.items=[];
   if(!D.subBudget||typeof D.subBudget!=='object')D.subBudget={};
 };
+function sanitizeSubEntry(entry){
+  if(entry&&typeof entry==='object'&&!Array.isArray(entry)&&Array.isArray(entry.items)){
+    const items=entry.items
+      .map(it=>({nama:String((it&&it.nama)||'').trim().slice(0,60),nilai:Number(it&&it.nilai)||0}))
+      .filter(it=>it.nama||it.nilai>0);
+    return items.length?{items}:null;
+  }
+  const val=Number(entry)||0;
+  return val>0?val:null;
+}
+function subEntryTotal(entry){
+  if(entry&&typeof entry==='object'&&Array.isArray(entry.items)){
+    return entry.items.reduce((s,it)=>s+(Number(it&&it.nilai)||0),0);
+  }
+  return Number(entry)||0;
+}
 function cloneSubBudget(src){
   const out={};
   if(!src||typeof src!=='object')return out;
@@ -1034,8 +1050,8 @@ function cloneSubBudget(src){
     if(!m||typeof m!=='object')return;
     const clean={};
     Object.keys(m).forEach(s=>{
-      const v=Number(m[s])||0;
-      if(v>0)clean[s]=v;
+      const v=sanitizeSubEntry(m[s]);
+      if(v!==null)clean[s]=v;
     });
     if(Object.keys(clean).length)out[k]=clean;
   });
@@ -2257,14 +2273,17 @@ function calcBudgetTotal(){
 }
 
 function sumSubMap(m){
-  return m?Object.values(m).reduce((s,v)=>s+(Number(v)||0),0):0;
+  return m?Object.values(m).reduce((s,v)=>s+subEntryTotal(v),0):0;
+}
+
+function countSubEntries(m){
+  return m?Object.keys(m).filter(s=>sanitizeSubEntry(m[s])!==null).length:0;
 }
 
 function updateBudgetDetBtn(kat){
   const btn=[...M.querySelectorAll('[data-bdet]')].find(b=>b.dataset.bdet===kat);
   if(!btn)return;
-  const subMap=subBudgetDraft[kat]||{};
-  const cnt=Object.keys(subMap).filter(s=>Number(subMap[s])>0).length;
+  const cnt=countSubEntries(subBudgetDraft[kat]);
   btn.textContent=cnt?`Detil (${cnt})`:'Detil';
   btn.style.background=cnt?'var(--pr-bg)':'';
   btn.style.borderColor=cnt?'var(--pr)':'';
@@ -2274,60 +2293,152 @@ function updateBudgetDetBtn(kat){
 function openSubBudgetModal(kat){
   const activeSubs=subs('Keluar',kat);
   const savedMap=subBudgetDraft[kat]||{};
-  const extraSubs=Object.keys(savedMap).filter(s=>Number(savedMap[s])>0&&!activeSubs.includes(s));
+  const extraSubs=Object.keys(savedMap).filter(s=>sanitizeSubEntry(savedMap[s])!==null&&!activeSubs.includes(s));
   const list=activeSubs.concat(extraSubs);
   $('#subBudgetTitle').textContent='Detil Budget: '+kat;
-  $('#subBudgetSub').textContent='Isi rincian per sub-kategori lalu klik Terapkan';
+  $('#subBudgetSub').textContent='Isi nominal langsung atau klik + Rinci pada sub-kategori untuk memecah item';
   if(!list.length){
     $('#subBudgetBody').innerHTML='<p class="mu">Belum ada sub-kategori aktif pada kategori ini.</p>';
     $('#subBudgetModal').classList.add('show');
     return;
   }
+
+  const modalState={};
+  list.forEach(s=>{
+    const cur=sanitizeSubEntry(savedMap[s]);
+    if(cur&&typeof cur==='object'&&Array.isArray(cur.items)){
+      modalState[s]={mode:'items',items:cur.items.map(it=>({...it}))};
+    }else{
+      modalState[s]={mode:'direct',val:Number(cur)||0};
+    }
+  });
+
+  const subRowTotal=st=>st.mode==='items'
+    ?st.items.reduce((a,b)=>a+(Number(b.nilai)||0),0)
+    :(Number(st.val)||0);
+
   const calcModalSum=()=>{
-    let tot=0;
-    $('#subBudgetBody').querySelectorAll('[data-sb]').forEach(el=>{tot+=parseNum(el.value)});
+    const tot=list.reduce((sum,s)=>sum+subRowTotal(modalState[s]),0);
     const box=$('#subBudgetSum');
     if(box)box.textContent='Rp '+fm(tot);
     return tot;
   };
+
   $('#subBudgetBody').innerHTML=`
     <div class="bdg-sum">
       <span>Total ${esc(kat)}</span>
       <b class="num" id="subBudgetSum">Rp 0</b>
     </div>
-    ${list.map(s=>{
-      const val=Number(savedMap[s])||0;
-      const isHidden=extraSubs.includes(s);
-      return`<div class="ln" style="margin-top:9px;gap:8px">
-        <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s)}${isHidden?' <small class="mu">(Sembunyi)</small>':''}</span>
-        <div class="nom-box" style="width:144px;flex:none">
-          <span class="nom-prefix" style="font-size:13px;left:10px">Rp</span>
-          <input type="text" inputmode="numeric" data-sb="${esc(s)}" value="${val?fm(val):''}" placeholder="0" style="width:100%;padding:8px 10px 8px 32px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums">
-        </div>
-      </div>`;
-    }).join('')}
+    <div id="subBudgetList"></div>
     <div class="act" style="margin-top:16px">
       <button type="button" class="bt2" id="sbClearBtn" style="flex:1">Kosongkan</button>
       <button type="button" class="bt" id="sbApplyBtn" style="flex:2">Terapkan</button>
     </div>`;
-  calcModalSum();
-  $('#subBudgetBody').querySelectorAll('[data-sb]').forEach(el=>{
-    el.oninput=()=>{
-      const num=parseNum(el.value);
-      el.value=num?fm(num):'';
-      calcModalSum();
-    };
-  });
-  $('#sbClearBtn').onclick=()=>{
-    $('#subBudgetBody').querySelectorAll('[data-sb]').forEach(el=>{el.value=''});
+
+  const listEl=$('#subBudgetList');
+  const renderModalList=()=>{
+    listEl.innerHTML=list.map(s=>{
+      const st=modalState[s];
+      const isItems=st.mode==='items'&&st.items.length>0;
+      const rowSum=subRowTotal(st);
+      const isHidden=extraSubs.includes(s);
+      return`<div style="padding:8px 0;border-bottom:1px dashed var(--bd)">
+        <div class="ln" style="gap:8px">
+          <div style="flex:1;min-width:0;display:flex;align-items:center;gap:6px">
+            <span style="min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600">${esc(s)}${isHidden?' <small class="mu">(Sembunyi)</small>':''}</span>
+            <button type="button" class="bt2 bt-sm" data-sb-add="${esc(s)}" title="Tambah rincian di bawah ${esc(s)}">+ Rinci</button>
+          </div>
+          <div class="nom-box" style="width:142px;flex:none">
+            <span class="nom-prefix" style="font-size:13px;left:10px">Rp</span>
+            <input type="text" inputmode="numeric" data-sb="${esc(s)}" value="${rowSum?fm(rowSum):''}" placeholder="0"${isItems?' readonly':''} style="width:100%;padding:8px 10px 8px 32px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;${isItems?'background:var(--bg);color:var(--pr);border-color:var(--pr)':''}">
+          </div>
+        </div>
+        ${isItems?`<div style="margin:8px 0 2px 10px;padding-left:10px;border-left:2px solid var(--pr);display:flex;flex-direction:column;gap:6px">
+          ${st.items.map((it,idx)=>`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <input type="text" data-sb-name="${esc(s)}" data-idx="${idx}" value="${esc(it.nama)}" placeholder="Nama rincian (misal: Les Renang)" maxlength="60" style="flex:1;min-width:120px;padding:7px 10px;font-size:13px">
+            <div class="nom-box" style="width:128px;flex:none">
+              <span class="nom-prefix" style="font-size:12px;left:9px">Rp</span>
+              <input type="text" inputmode="numeric" data-sb-val="${esc(s)}" data-idx="${idx}" value="${it.nilai?fm(it.nilai):''}" placeholder="0" style="width:100%;padding:7px 9px 7px 28px;text-align:right;font-weight:600;font-size:13px;font-variant-numeric:tabular-nums">
+            </div>
+            <button type="button" class="ic-btn del" data-sb-del="${esc(s)}" data-idx="${idx}" title="Hapus rincian" aria-label="Hapus rincian" style="padding:6px 9px">&times;</button>
+          </div>`).join('')}
+        </div>`:''}
+      </div>`;
+    }).join('');
     calcModalSum();
+  };
+
+  listEl.oninput=e=>{
+    const t=e.target;
+    if(t.dataset.sb!==undefined){
+      const s=t.dataset.sb,st=modalState[s];
+      if(!st||st.mode==='items')return;
+      st.val=parseNum(t.value);
+      t.value=st.val?fm(st.val):'';
+      calcModalSum();
+      return;
+    }
+    if(t.dataset.sbName!==undefined){
+      const s=t.dataset.sbName,idx=+t.dataset.idx;
+      if(modalState[s]&&modalState[s].items[idx])modalState[s].items[idx].nama=t.value;
+      return;
+    }
+    if(t.dataset.sbVal!==undefined){
+      const s=t.dataset.sbVal,idx=+t.dataset.idx,st=modalState[s];
+      if(!st||!st.items[idx])return;
+      const v=parseNum(t.value);
+      st.items[idx].nilai=v;
+      t.value=v?fm(v):'';
+      const parentInp=[...listEl.querySelectorAll('[data-sb]')].find(el=>el.dataset.sb===s);
+      const rowSum=subRowTotal(st);
+      if(parentInp)parentInp.value=rowSum?fm(rowSum):'';
+      calcModalSum();
+    }
+  };
+
+  listEl.onclick=e=>{
+    const btn=e.target.closest('button');if(!btn)return;
+    if(btn.dataset.sbAdd!==undefined){
+      const s=btn.dataset.sbAdd,st=modalState[s];
+      if(!st)return;
+      if(st.mode!=='items'){st.mode='items';st.items=[{nama:'',nilai:0}]}
+      else st.items.push({nama:'',nilai:0});
+      const focusIdx=st.items.length-1;
+      renderModalList();
+      const nameInp=[...listEl.querySelectorAll('[data-sb-name]')].find(el=>el.dataset.sbName===s&&+el.dataset.idx===focusIdx);
+      if(nameInp)nameInp.focus();
+      return;
+    }
+    if(btn.dataset.sbDel!==undefined){
+      const s=btn.dataset.sbDel,idx=+btn.dataset.idx,st=modalState[s];
+      if(!st||st.mode!=='items')return;
+      st.items.splice(idx,1);
+      if(!st.items.length){st.mode='direct';st.val=0}
+      renderModalList();
+    }
+  };
+
+  $('#sbClearBtn').onclick=()=>{
+    list.forEach(s=>{modalState[s]={mode:'direct',val:0}});
+    renderModalList();
   };
   $('#sbApplyBtn').onclick=()=>{
     const clean={};
     let tot=0;
-    $('#subBudgetBody').querySelectorAll('[data-sb]').forEach(el=>{
-      const v=parseNum(el.value);
-      if(v>0){clean[el.dataset.sb]=v;tot+=v}
+    list.forEach(s=>{
+      const st=modalState[s];
+      if(st.mode==='items'){
+        const items=st.items
+          .map(it=>({nama:String(it.nama||'').trim().slice(0,60),nilai:Number(it.nilai)||0}))
+          .filter(it=>it.nama||it.nilai>0);
+        if(items.length){
+          clean[s]={items};
+          tot+=items.reduce((a,b)=>a+b.nilai,0);
+        }
+      }else if(st.val>0){
+        clean[s]=st.val;
+        tot+=st.val;
+      }
     });
     if(Object.keys(clean).length)subBudgetDraft[kat]=clean;
     else delete subBudgetDraft[kat];
@@ -2338,6 +2449,7 @@ function openSubBudgetModal(kat){
     $('#subBudgetModal').classList.remove('show');
     toast(tot?`Total ${kat}: Rp ${fm(tot)} (klik Simpan Budget untuk menyimpan)`:`Rincian ${kat} dikosongkan`);
   };
+  renderModalList();
   $('#subBudgetModal').classList.add('show');
 }
 
@@ -2348,7 +2460,7 @@ function settings(){
   const katBudget=cats('Keluar');
   const getKatVal=k=>{
     const subMap=k!=='Target Tabungan'?subBudgetDraft[k]:null;
-    const subCnt=subMap?Object.keys(subMap).filter(s=>Number(subMap[s])>0).length:0;
+    const subCnt=countSubEntries(subMap);
     return subCnt?sumSubMap(subMap):(Number(D.budget[k])||0);
   };
   const initTot=katBudget.reduce((s,k)=>s+getKatVal(k),0);
@@ -2367,8 +2479,7 @@ function settings(){
       <small>Isi nominal langsung atau klik <b>Detil</b> untuk merinci per sub-kategori. Kosongkan jika tanpa batas budget. (Target Tabungan tidak dihitung dalam total pengeluaran).</small>
       ${katBudget.concat(['Target Tabungan']).map(k=>{
         const isTarget=k==='Target Tabungan';
-        const subMap=!isTarget?(subBudgetDraft[k]||{}):{};
-        const subCnt=Object.keys(subMap).filter(s=>Number(subMap[s])>0).length;
+        const subCnt=!isTarget?countSubEntries(subBudgetDraft[k]):0;
         const val=getKatVal(k);
         return`<div class="ln" style="margin-top:10px;gap:8px">
           <div style="flex:1;min-width:0;display:flex;align-items:center;gap:6px">
