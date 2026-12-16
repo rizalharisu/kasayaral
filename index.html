@@ -369,10 +369,15 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
 }
 
 /* Quick-Pick Top 5 Kategori & Sub-Kategori Chips */
-.qp-wrap{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px}
+.qp-wrap{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:2px;align-items:center}
 .qp-chip{border:1px solid var(--bd);background:var(--cd2);color:var(--tx);border-radius:99px;padding:5px 10px;font-size:12px;font-weight:600;transition:all .14s;line-height:1.25;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .qp-chip:hover{border-color:var(--pr);color:var(--pr)}
 .qp-chip.on{background:var(--pr);border-color:var(--pr);color:#fff}
+.qp-more{position:relative;display:inline-flex;align-items:center;max-width:100%}
+.qp-more-btn{display:inline-flex;align-items:center;gap:4px;font-style:italic;color:var(--mu)}
+.qp-more-btn.on{font-style:normal;color:#fff}
+.qp-more select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0;font-size:16px}
+.qp-hint{font-size:12px;color:var(--mu);font-style:italic;padding:5px 2px}
 
 /* Mobile Input Field Ordering: Nominal at the very end */
 @media(max-width:639px){
@@ -879,10 +884,24 @@ function toast(t){
 }
 
 function saveDraft(){try{LS.kasDraft=JSON.stringify(rows)}catch(e){}}
+function isRowEmpty(r){return !(Number(r&&r.jumlah)>0)&&!String((r&&r.cat)||'').trim()}
+function syncEmptyDraftDates(list){
+  const today=td();
+  let changed=false;
+  const next=list.map(r=>{
+    if(isRowEmpty(r)&&r.tgl!==today){changed=true;return{...r,tgl:today}}
+    return r;
+  });
+  return{list:next,changed};
+}
 function loadDraft(){
   try{
     const d=JSON.parse(LS.kasDraft||'[]');
-    if(Array.isArray(d)&&d.length)return d;
+    if(Array.isArray(d)&&d.length){
+      const res=syncEmptyDraftDates(d);
+      if(res.changed)try{LS.kasDraft=JSON.stringify(res.list)}catch(e){}
+      return res.list;
+    }
   }catch(e){}
   return null;
 }
@@ -1016,7 +1035,7 @@ $('#who').onclick=e=>{
 
 const act=(j,k)=>D.master.filter(m=>m.jenis===j&&(!k||m.kategori===k)&&m.status!=='Sembunyi');
 const cats=j=>[...new Set(act(j).map(m=>m.kategori))];
-const subs=(j,k)=>act(j,k).map(m=>m.sub);
+const subs=(j,k)=>k?act(j,k).map(m=>m.sub):[];
 
 $('#nav').onclick=e=>{const b=e.target.closest('[data-p]');if(b)go(b.dataset.p)};
 function go(p){
@@ -1459,13 +1478,12 @@ async function home(){
 
 function newRow(p){
   const j=p?p.jenis:'Keluar';
-  const k=p&&cats(j).includes(p.kat)?p.kat:cats(j)[0];
   rows.push({
     tgl:p?p.tgl:td(),
     jenis:j,
     rek:p?p.rek:Math.max(0,D.rekening.findIndex(x=>x.nama===who)),
-    kat:k,
-    sub:subs(j,k)[0]||'',
+    kat:'',
+    sub:'',
     jumlah:0,
     cat:''
   });
@@ -1475,12 +1493,32 @@ function newRow(p){
 const opt=(a,v)=>a.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('');
 const chips=(sel,at)=>D.rekening.map((r,i)=>`<button type="button" ${at}="${i}" class="${sel===i?'sel-'+i:''}">${esc(r.nama)}</button>`).join('');
 
+function qpPickerHtml({topItems,allItems,value,chipAttr,selectField,emptyHint=''}){
+  if(!allItems.length)return emptyHint?`<div class="qp-hint">${esc(emptyHint)}</div>`:'';
+  const curVal=allItems.includes(value)?value:'';
+  const pickedFromMore=Boolean(curVal&&!topItems.includes(curVal));
+  const showMore=allItems.length>topItems.length||pickedFromMore;
+  const btnText=pickedFromMore?curVal:'semua';
+  const label=selectField==='kat'?'Kategori':'Sub-Kategori';
+  const chipsHtml=topItems.map(item=>`<button type="button" class="qp-chip ${curVal===item?'on':''}" ${chipAttr}="${esc(item)}">${esc(item)}</button>`).join('');
+  const moreHtml=showMore?`<span class="qp-more">
+    <span class="qp-chip qp-more-btn ${pickedFromMore?'on':''}">${esc(btnText)} &#9662;</span>
+    <select data-f="${selectField}" aria-label="Pilih Semua ${label}">
+      <option value=""${!curVal?' selected':''}>-- Pilih ${label} --</option>
+      ${allItems.map(x=>`<option value="${esc(x)}"${x===curVal?' selected':''}>${esc(x)}</option>`).join('')}
+    </select>
+  </span>`:'';
+  return`<div class="qp-wrap">${chipsHtml}${moreHtml}</div>`;
+}
+
 function rowH(r,i){
   const isM=r.jenis==='Masuk';
   const allCats=cats(r.jenis);
   const topCats=getTopCats(r.jenis,5);
-  const allSubs=subs(r.jenis,r.kat);
-  const topSubs=getTopSubs(r.jenis,r.kat,5);
+  const curKat=allCats.includes(r.kat)?r.kat:'';
+  const allSubs=subs(r.jenis,curKat);
+  const topSubs=curKat?getTopSubs(r.jenis,curKat,5):[];
+  const curSub=allSubs.includes(r.sub)?r.sub:'';
   return`<div class="blk ${isM?'is-masuk':''}" data-i="${i}">
     <div class="blk-hd">
       <div class="blk-tag">
@@ -1510,17 +1548,15 @@ function rowH(r,i){
       </div>
       <div class="fld fld-kat">
         <label>Kategori (5 Sering Dipakai)</label>
-        ${topCats.length?`<div class="qp-wrap">${topCats.map(c=>`<button type="button" class="qp-chip ${r.kat===c?'on':''}" data-qkat="${esc(c)}">${esc(c)}</button>`).join('')}</div>`:''}
-        ${allCats.length>5||!topCats.includes(r.kat)?`<select data-f="kat" aria-label="Pilih Kategori Lain">${opt(allCats,r.kat)}</select>`:''}
+        ${qpPickerHtml({topItems:topCats,allItems:allCats,value:curKat,chipAttr:'data-qkat',selectField:'kat'})}
       </div>
       <div class="fld fld-sub">
         <label>Sub-Kategori</label>
-        ${topSubs.length?`<div class="qp-wrap">${topSubs.map(s=>`<button type="button" class="qp-chip ${r.sub===s?'on':''}" data-qsub="${esc(s)}">${esc(s)}</button>`).join('')}</div>`:''}
-        ${allSubs.length>5||!topSubs.includes(r.sub)?`<select data-f="sub" aria-label="Pilih Sub-Kategori Lain">${opt(allSubs,r.sub)}</select>`:''}
+        ${qpPickerHtml({topItems:topSubs,allItems:allSubs,value:curSub,chipAttr:'data-qsub',selectField:'sub',emptyHint:'Pilih kategori terlebih dahulu'})}
       </div>
       <div class="fld span-2 fld-cat">
-        <label>Catatan ${r.kat==='Lainnya'?'<span class="out">(Wajib diisi)</span>':'(Opsional)'}</label>
-        <input data-f="cat" value="${esc(r.cat)}" placeholder="${r.kat==='Lainnya'?'Jelaskan keperluan transaksi ini...':'Keterangan tambahan / nama toko...'}">
+        <label>Catatan ${curKat==='Lainnya'?'<span class="out">(Wajib diisi)</span>':'(Opsional)'}</label>
+        <input data-f="cat" value="${esc(r.cat)}" placeholder="${curKat==='Lainnya'?'Jelaskan keperluan transaksi ini...':'Keterangan tambahan / nama toko...'}">
       </div>
       <div class="fld fld-nom">
         <label>Nominal</label>
@@ -1537,6 +1573,7 @@ function dockHtml(){
   const valid=rows.filter(r=>r.jumlah>0);
   const totK=valid.filter(r=>r.jenis==='Keluar').reduce((s,r)=>s+r.jumlah,0);
   const totM=valid.filter(r=>r.jenis==='Masuk').reduce((s,r)=>s+r.jumlah,0);
+  const saveLabel=rows.length>1?'Simpan Semua':'Simpan';
   return`<div class="dock" id="dock">
     <div class="dock-in">
       <div class="dock-stats">
@@ -1546,7 +1583,7 @@ function dockHtml(){
       </div>
       <div class="dock-btns">
         <button type="button" class="bt2" data-a="add">+ Baris</button>
-        <button type="button" class="bt" data-a="save">Simpan Semua</button>
+        <button type="button" class="bt" data-a="save">${saveLabel}</button>
       </div>
     </div>
   </div>`;
@@ -1601,9 +1638,12 @@ async function sendTf(btn){
 
 async function saveAll(b){
   const use=rows.filter(r=>r.jumlah>0||r.cat.trim());
-  for(const[i,r]of use.entries()){
-    if(!(r.jumlah>0))return toast('Baris #'+(i+1)+': isi nominal transaksi');
-    if(r.kat==='Lainnya'&&!r.cat.trim())return toast('Baris #'+(i+1)+': catatan wajib untuk kategori Lainnya');
+  for(const r of use){
+    const no=rows.indexOf(r)+1;
+    if(!(r.jumlah>0))return toast('Baris #'+no+': isi nominal transaksi');
+    if(!r.kat)return toast('Baris #'+no+': pilih kategori transaksi');
+    if(!r.sub)return toast('Baris #'+no+': pilih sub-kategori transaksi');
+    if(r.kat==='Lainnya'&&!r.cat.trim())return toast('Baris #'+no+': catatan wajib untuk kategori Lainnya');
   }
   if(!use.length)return toast('Belum ada transaksi yang diisi');
   await runAction({msg:`Menyimpan ${use.length} transaksi ke Google Sheets...`,btn:b,btnLabel:'Menyimpan...'},async()=>{
@@ -2353,15 +2393,13 @@ M.onclick=async e=>{
 
   if(t.dataset.it){it=t.dataset.it;return inputP()}
   if(t.dataset.j&&r){
-    r.jenis=t.dataset.j;r.kat=cats(r.jenis)[0];r.sub=subs(r.jenis,r.kat)[0];
-    saveDraft();return inputP();
+    if(r.jenis!==t.dataset.j){r.jenis=t.dataset.j;r.kat='';r.sub='';saveDraft()}
+    return inputP();
   }
   if(t.dataset.r!==undefined&&r){r.rek=+t.dataset.r;saveDraft();return inputP()}
   if(t.dataset.qkat&&r){
-    r.kat=t.dataset.qkat;
-    const topS=getTopSubs(r.jenis,r.kat,5);
-    r.sub=topS[0]||subs(r.jenis,r.kat)[0]||'';
-    saveDraft();return inputP();
+    if(r.kat!==t.dataset.qkat){r.kat=t.dataset.qkat;r.sub='';saveDraft()}
+    return inputP();
   }
   if(t.dataset.qsub&&r){
     r.sub=t.dataset.qsub;
@@ -2441,7 +2479,8 @@ M.onchange=async e=>{
     return;
   }
   r[f]=t.value;
-  if(f==='kat'){r.sub=subs(r.jenis,r.kat)[0];saveDraft();inputP()}
+  if(f==='kat'){r.sub='';saveDraft();inputP()}
+  else if(f==='sub'){saveDraft();inputP()}
   else saveDraft();
 };
 
@@ -2484,6 +2523,16 @@ if('serviceWorker' in navigator){
     navigator.serviceWorker.register('./sw.js').catch(()=>{});
   });
 }
+
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||!rows.length)return;
+  const res=syncEmptyDraftDates(rows);
+  if(res.changed){
+    rows=res.list;
+    saveDraft();
+    if(page==='input'&&it==='trx')inputP();
+  }
+});
 
 init();
 </script>
