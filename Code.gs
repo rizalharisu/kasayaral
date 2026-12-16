@@ -540,6 +540,27 @@ function getBudget_() {
   return out;
 }
 
+function sanitizeSubMap_(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const clean = {};
+  Object.keys(raw).forEach(sub => {
+    const entry = raw[sub];
+    if (entry && typeof entry === 'object' && !Array.isArray(entry) && Array.isArray(entry.items)) {
+      const items = entry.items
+        .map(it => ({
+          nama: String((it && it.nama) || '').trim().substring(0, 60),
+          nilai: Number(it && it.nilai) || 0
+        }))
+        .filter(it => it.nama || it.nilai > 0);
+      if (items.length) clean[sub] = { items: items };
+    } else {
+      const val = Number(entry) || 0;
+      if (val > 0) clean[sub] = val;
+    }
+  });
+  return Object.keys(clean).length ? clean : null;
+}
+
 function getSubBudget_() {
   const sh = sheet_('Budget'), n = sh.getLastRow() - 1, out = {};
   if (n < 1 || sh.getLastColumn() < 3) return out;
@@ -547,14 +568,8 @@ function getSubBudget_() {
     const kat = String(r[0] || '').trim();
     if (!kat || !r[2]) return;
     try {
-      const raw = JSON.parse(String(r[2]));
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
-      const clean = {};
-      Object.keys(raw).forEach(sub => {
-        const val = Number(raw[sub]) || 0;
-        if (val > 0) clean[sub] = val;
-      });
-      if (Object.keys(clean).length) out[kat] = clean;
+      const clean = sanitizeSubMap_(JSON.parse(String(r[2])));
+      if (clean) out[kat] = clean;
     } catch (e) {}
   });
   return out;
@@ -576,17 +591,8 @@ function saveBudget_(d) {
       else throw new Error('Nominal budget tidak valid: ' + r[0]);
     }
     if (hasSub && (r[0] in sb || r[0] in b)) {
-      const rawSub = sb[r[0]];
-      if (rawSub && typeof rawSub === 'object' && !Array.isArray(rawSub)) {
-        const clean = {};
-        Object.keys(rawSub).forEach(sub => {
-          const val = Number(rawSub[sub]) || 0;
-          if (val > 0) clean[sub] = val;
-        });
-        r[2] = Object.keys(clean).length ? JSON.stringify(clean) : '';
-      } else {
-        r[2] = '';
-      }
+      const clean = sanitizeSubMap_(sb[r[0]]);
+      r[2] = clean ? JSON.stringify(clean) : '';
     }
   });
   rng.setValues(vals);
