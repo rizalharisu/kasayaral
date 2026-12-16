@@ -684,14 +684,16 @@ const jt=n=>Math.abs(n)>=1e6?(n/1e6).toFixed(1).replace('.',',')+' jt':(Math.abs
 const jtShort=n=>Math.abs(n)>=1e6?(n/1e6).toFixed(1).replace('.',',')+'jt':(Math.abs(n)>=1e3?Math.round(n/1e3)+'rb':String(n));
 const td=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const BL=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
-function fmtDateId(iso){
+const BL_FULL=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+function fmtDateId(iso,full=false){
   if(!iso||!/^\d{4}-\d{2}-\d{2}$/.test(String(iso)))return String(iso||'');
   const [y,m,d]=String(iso).split('-');
-  return `${Number(d)} ${BL[(Number(m)||1)-1]} ${y}`;
+  const months=full?BL_FULL:BL;
+  return `${Number(d)} ${months[(Number(m)||1)-1]} ${y}`;
 }
-function dateInputHtml(idAttr,dataAttr,val,extraCls=''){
-  return `<div class="date-box ${extraCls}">
-    <span class="date-disp">${esc(fmtDateId(val))}</span>
+function dateInputHtml(idAttr,dataAttr,val,extraCls='',fullMonth=true){
+  return `<div class="date-box ${extraCls}"${fullMonth?' data-full="1"':''}>
+    <span class="date-disp">${esc(fmtDateId(val,fullMonth))}</span>
     <input type="date" ${idAttr?`id="${idAttr}"`:''} ${dataAttr||''} value="${esc(val)}">
   </div>`;
 }
@@ -1072,9 +1074,9 @@ function perBar(extra=''){
     ${P.mode==='bulan'?`<input type="month" id="pb" value="${P.bulan}" aria-label="Pilih Bulan">`:''}
     ${P.mode==='tahun'?`<select id="py" aria-label="Pilih Tahun">${[y,y-1,y-2,y-3].map(v=>`<option${String(v)===P.tahun?' selected':''}>${v}</option>`).join('')}</select>`:''}
     ${P.mode==='rentang'?`<div class="rng-wrap">
-      ${dateInputHtml('pDari','aria-label="Dari Tanggal"',P.dari,'rng-d')}
+      ${dateInputHtml('pDari','aria-label="Dari Tanggal"',P.dari,'rng-d',false)}
       <span class="mu">s/d</span>
-      ${dateInputHtml('pSampai','aria-label="Sampai Tanggal"',P.sampai,'rng-d')}
+      ${dateInputHtml('pSampai','aria-label="Sampai Tanggal"',P.sampai,'rng-d',false)}
     </div>`:''}
     ${extra}
   </div>`;
@@ -1799,6 +1801,16 @@ function buildTotalCategoryChartCard(list){
 
   const rekInfo=RF.rek==='Semua'?'Semua Rekening':RF.rek;
   const jenisInfo=RF.jenis==='Semua'?'Semua Jenis':RF.jenis;
+  const totKeluar=summary.reduce((s,x)=>s+x.keluar,0);
+  const totMasuk=summary.reduce((s,x)=>s+x.masuk,0);
+  const totTransfer=summary.reduce((s,x)=>s+x.transfer,0);
+  const showK=RF.jenis==='Keluar'||(RF.jenis==='Semua'&&(totKeluar>0||(totMasuk===0&&totTransfer===0)));
+  const showM=RF.jenis==='Masuk'||(RF.jenis==='Semua'&&totMasuk>0);
+  const showT=RF.jenis==='Transfer'||(RF.jenis==='Semua'&&totTransfer>0);
+  const totParts=[];
+  if(showK)totParts.push(`<b class="num" style="font-size:13.5px;color:var(--out)">Total Keluar: Rp ${fm(totKeluar)}</b>`);
+  if(showM)totParts.push(`<b class="num" style="font-size:13.5px;color:var(--inc)">Total Masuk: Rp ${fm(totMasuk)}</b>`);
+  if(showT)totParts.push(`<b class="num" style="font-size:13.5px;color:var(--tr)">Total Transfer: Rp ${fm(totTransfer)}</b>`);
 
   const svg=`<div class="cat-chart-fit">
     <svg class="cat-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Total per kategori">
@@ -1842,6 +1854,7 @@ function buildTotalCategoryChartCard(list){
       </span>
       <button type="button" class="bt2 bt-sm" id="btnToggleTotCat">Sembunyikan</button>
     </div>
+    ${totParts.length?`<div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:4px">${totParts.join('')}</div>`:''}
     <small style="display:block;margin-bottom:8px">${esc(rekInfo)} · ${esc(jenisInfo)} · <span style="color:var(--out)">&#9632;</span> Keluar &nbsp;<span style="color:var(--inc)">&#9632;</span> Masuk</small>
     ${svg}
   </div>`;
@@ -2079,6 +2092,11 @@ function openEditModal(item){
     };
   }
   $('#editModal').classList.add('show');
+  const edTgl=$('#edTgl');
+  if(edTgl)edTgl.onchange=()=>{
+    const disp=edTgl.parentElement&&edTgl.parentElement.querySelector('.date-disp');
+    if(disp)disp.textContent=fmtDateId(edTgl.value,Boolean(edTgl.parentElement.dataset.full));
+  };
 }
 
 function renderRwList(){
@@ -2462,7 +2480,7 @@ M.onchange=async e=>{
   const t=e.target,f=t.dataset.f,blk=t.closest('.blk'),r=blk?rows[+blk.dataset.i]:null;
   if(t.type==='date'){
     const disp=t.parentElement&&t.parentElement.querySelector('.date-disp');
-    if(disp)disp.textContent=fmtDateId(t.value);
+    if(disp)disp.textContent=fmtDateId(t.value,Boolean(t.parentElement.dataset.full));
   }
   if(t.id==='sck'){sc=t.value;return settings()}
   if(t.dataset.kel){
