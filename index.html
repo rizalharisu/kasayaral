@@ -1793,10 +1793,13 @@ function buildTotalCategoryChartCard(list){
 
   const maxVal=Math.max(1,...summary.map(s=>Math.max(s.keluar,s.masuk,s.transfer)));
   const n=summary.length;
-  const W=620;
-  const H=215,baseY=174,plotH=128;
-  const padX=12;
-  const gw=(W-padX*2)/n;
+  const firstLen=Math.min(22,String(summary[0].kategori||'').length);
+  const maxLen=Math.min(22,Math.max(...summary.map(s=>String(s.kategori||'').length)));
+  const W=620,baseY=174,plotH=128,lblY=baseY+14;
+  const padLeft=Math.max(24,Math.min(78,Math.round(firstLen*4.4)));
+  const padRight=14;
+  const H=Math.max(238,Math.min(286,Math.round(lblY+16+maxLen*3.5)));
+  const gw=(W-padLeft-padRight)/n;
   const bw=Math.min(24,Math.max(7,gw*0.36));
 
   const rekInfo=RF.rek==='Semua'?'Semua Rekening':RF.rek;
@@ -1814,11 +1817,11 @@ function buildTotalCategoryChartCard(list){
 
   const svg=`<div class="cat-chart-fit">
     <svg class="cat-chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Total per kategori">
-      <line x1="${padX}" y1="${baseY}" x2="${W-padX}" y2="${baseY}" stroke="var(--bd)"/>
-      <line x1="${padX}" y1="${baseY-plotH}" x2="${W-padX}" y2="${baseY-plotH}" stroke="var(--bd)" stroke-dasharray="3 3" opacity=".55"/>
-      <text x="${padX}" y="14" font-size="11.5" font-weight="600" fill="var(--mu)">Tertinggi: Rp ${fm(maxVal)}</text>
+      <line x1="${padLeft}" y1="${baseY}" x2="${W-padRight}" y2="${baseY}" stroke="var(--bd)"/>
+      <line x1="${padLeft}" y1="${baseY-plotH}" x2="${W-padRight}" y2="${baseY-plotH}" stroke="var(--bd)" stroke-dasharray="3 3" opacity=".55"/>
+      <text x="${padLeft}" y="14" font-size="11.5" font-weight="600" fill="var(--mu)">Tertinggi: Rp ${fm(maxVal)}</text>
       ${summary.map((item,i)=>{
-        const cx=padX+i*gw+gw/2;
+        const cx=padLeft+i*gw+gw/2;
         const isTrf=item.kategori==='Transfer';
         const hK=(item.keluar/maxVal)*plotH;
         const hM=(item.masuk/maxVal)*plotH;
@@ -1826,12 +1829,12 @@ function buildTotalCategoryChartCard(list){
         const yK=baseY-hK;
         const yM=baseY-hM;
         const yT=baseY-hT;
-        const shortLbl=n>7?(item.kategori.length>7?item.kategori.slice(0,6)+'…':item.kategori):(item.kategori.length>11?item.kategori.slice(0,10)+'…':item.kategori);
+        const fullLbl=item.kategori.length>22?item.kategori.slice(0,21)+'…':item.kategori;
         const tipTxt=isTrf
           ?`Transfer: Rp ${fm(item.transfer)} (${item.count}x)`
           :`${item.kategori}: Keluar Rp ${fm(item.keluar)} · Masuk Rp ${fm(item.masuk)}`;
         return`<g class="svg-tip chart-bar-click" data-tip="${esc(tipTxt)}" data-bar-kind="totcat" data-bar-cat="${esc(item.kategori)}">
-          <rect x="${(padX+i*gw).toFixed(1)}" y="22" width="${gw.toFixed(1)}" height="${(baseY-22).toFixed(1)}" fill="transparent"/>
+          <rect x="${(padLeft+i*gw).toFixed(1)}" y="22" width="${gw.toFixed(1)}" height="${(H-22).toFixed(1)}" fill="transparent"/>
           ${isTrf
             ?`<rect x="${(cx-bw/2).toFixed(1)}" y="${yT.toFixed(1)}" width="${bw.toFixed(1)}" height="${hT.toFixed(1)}" rx="2.5" fill="var(--tr)"/>
               ${item.transfer>0?`<text x="${cx.toFixed(1)}" y="${Math.max(26,yT-4).toFixed(1)}" font-size="9.5" font-weight="700" text-anchor="middle" fill="var(--tr)">${jtShort(item.transfer)}</text>`:''}`
@@ -1840,7 +1843,7 @@ function buildTotalCategoryChartCard(list){
               <rect x="${(cx+1).toFixed(1)}" y="${yM.toFixed(1)}" width="${bw.toFixed(1)}" height="${hM.toFixed(1)}" rx="2.5" fill="var(--inc)"/>
               ${item.masuk>0?`<text x="${(cx+bw/2+1).toFixed(1)}" y="${Math.max(26,yM-4).toFixed(1)}" font-size="9" font-weight="700" text-anchor="middle" fill="var(--inc)">${jtShort(item.masuk)}</text>`:''}`
           }
-          <text x="${cx.toFixed(1)}" y="196" font-size="${n>7?'10':'11'}" font-weight="600" text-anchor="middle" fill="var(--mu)">${esc(shortLbl)}</text>
+          <text x="${cx.toFixed(1)}" y="${lblY}" font-size="${n>9?'10':'10.5'}" font-weight="600" text-anchor="end" fill="var(--mu)" transform="rotate(-35 ${cx.toFixed(1)} ${lblY})">${esc(fullLbl)}</text>
         </g>`;
       }).join('')}
     </svg>
