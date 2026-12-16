@@ -70,10 +70,10 @@ function setupSheets() {
   }
   migrateMaster_(mst);
 
-  headers_(bud, ['Kategori', 'Budget Bulanan']);
+  headers_(bud, ['Kategori', 'Budget Bulanan', 'Detail Sub']);
   if (bud.getLastRow() <= 1) {
-    const bc = keluarCats_().concat(['Target Tabungan']).map(c => [c, '']);
-    bud.getRange(2, 1, bc.length, 2).setValues(bc);
+    const bc = keluarCats_().concat(['Target Tabungan']).map(c => [c, '', '']);
+    bud.getRange(2, 1, bc.length, 3).setValues(bc);
     bud.getRange('B2:B').setNumberFormat('#,##0');
   }
 
@@ -414,6 +414,7 @@ function getInit_() {
   return {
     master: masterRows_().map(r => ({ jenis: r[0], kategori: r[1], sub: r[2], kelompok: r[3], status: r[4] || 'Aktif' })),
     budget: getBudget_(),
+    subBudget: getSubBudget_(),
     rekening: rek.map(r => ({ nama: r[0], saldo: r[6] })),
     aset: getAsetData_(),
     inputter: CONFIG.INPUTTER
@@ -539,19 +540,57 @@ function getBudget_() {
   return out;
 }
 
+function getSubBudget_() {
+  const sh = sheet_('Budget'), n = sh.getLastRow() - 1, out = {};
+  if (n < 1 || sh.getLastColumn() < 3) return out;
+  sh.getRange(2, 1, n, 3).getValues().forEach(r => {
+    const kat = String(r[0] || '').trim();
+    if (!kat || !r[2]) return;
+    try {
+      const raw = JSON.parse(String(r[2]));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+      const clean = {};
+      Object.keys(raw).forEach(sub => {
+        const val = Number(raw[sub]) || 0;
+        if (val > 0) clean[sub] = val;
+      });
+      if (Object.keys(clean).length) out[kat] = clean;
+    } catch (e) {}
+  });
+  return out;
+}
+
 function saveBudget_(d) {
   const sh = sheet_('Budget'), n = sh.getLastRow() - 1;
   if (n < 1) throw new Error('Sheet Budget kosong. Jalankan setupSheets()');
-  const rng = sh.getRange(2, 1, n, 2), vals = rng.getValues(), b = d.budget || {};
+  if (sh.getLastColumn() < 3 || !sh.getRange(1, 3).getValue()) {
+    sh.getRange(1, 3).setValue('Detail Sub').setFontWeight('bold');
+  }
+  const rng = sh.getRange(2, 1, n, 3), vals = rng.getValues(), b = d.budget || {}, sb = d.subBudget;
+  const hasSub = sb && typeof sb === 'object';
   vals.forEach(r => {
-    if (!(r[0] in b)) return;
-    const v = b[r[0]];
-    if (v === '' || v === null) r[1] = '';
-    else if (Number(v) >= 0) r[1] = Number(v);
-    else throw new Error('Nominal budget tidak valid: ' + r[0]);
+    if (r[0] in b) {
+      const v = b[r[0]];
+      if (v === '' || v === null) r[1] = '';
+      else if (Number(v) >= 0) r[1] = Number(v);
+      else throw new Error('Nominal budget tidak valid: ' + r[0]);
+    }
+    if (hasSub && (r[0] in sb || r[0] in b)) {
+      const rawSub = sb[r[0]];
+      if (rawSub && typeof rawSub === 'object' && !Array.isArray(rawSub)) {
+        const clean = {};
+        Object.keys(rawSub).forEach(sub => {
+          const val = Number(rawSub[sub]) || 0;
+          if (val > 0) clean[sub] = val;
+        });
+        r[2] = Object.keys(clean).length ? JSON.stringify(clean) : '';
+      } else {
+        r[2] = '';
+      }
+    }
   });
   rng.setValues(vals);
-  return { ok: true, budget: getBudget_() };
+  return { ok: true, budget: getBudget_(), subBudget: getSubBudget_() };
 }
 
 function addSub_(d) {
