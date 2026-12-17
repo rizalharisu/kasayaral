@@ -253,6 +253,20 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
 .dock-stat small{display:block;font-size:10.5px}
 .dock-stat b{font-size:13px}
 .dock-btns{display:flex;gap:8px;flex:1;justify-content:flex-end;min-width:190px}
+@media(max-width:959px){
+  .dock-in{flex-direction:column;align-items:stretch;gap:8px}
+  .dock-stats{width:100%;justify-content:space-between;gap:6px;flex-wrap:nowrap}
+  .dock-stat{min-width:0}
+  .dock-stat small,.dock-stat b{white-space:nowrap}
+  .dock-stat:nth-child(2){text-align:center}
+  .dock-stat:nth-child(3){text-align:right}
+  .dock-btns{width:100%;min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:none}
+  .dock-btns button{width:100%}
+}
+@media(max-width:400px){
+  .dock-stat small{font-size:10px}
+  .dock-stat b{font-size:12px}
+}
 
 /* Riwayat List & Per-Category Charts */
 .it{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--bd);align-items:center;min-width:0}
@@ -731,8 +745,51 @@ let editingAssetId='';
 let subBudgetDraft={};
 let isBusy=false;
 
-const CACHE={dash:{},rw:{}};
-function clearDataCache(){CACHE.dash={};CACHE.rw={}}
+const CACHE={dash:{},rw:{},inflight:{dash:{},rw:{}}};
+let cacheEpoch=0;
+function clearDataCache(){
+  cacheEpoch++;
+  CACHE.dash={};
+  CACHE.rw={};
+  CACHE.inflight={dash:{},rw:{}};
+}
+function getPeriodCacheMeta(){
+  const dashMode=P.mode==='rentang'?'semua':P.mode;
+  return{dashMode,key:`${dashMode}|${P.bulan}|${P.tahun}`,bulan:P.bulan,tahun:P.tahun};
+}
+function fetchDashData(meta=getPeriodCacheMeta()){
+  if(CACHE.dash[meta.key])return Promise.resolve(CACHE.dash[meta.key]);
+  if(CACHE.inflight.dash[meta.key])return CACHE.inflight.dash[meta.key];
+  const epoch=cacheEpoch;
+  const p=get(`action=dashboard&mode=${meta.dashMode}&bulan=${meta.bulan}&tahun=${meta.tahun}`).then(r=>{
+    if(epoch===cacheEpoch&&r&&!r.error)CACHE.dash[meta.key]=r;
+    return r;
+  }).finally(()=>{
+    if(CACHE.inflight.dash[meta.key]===p)delete CACHE.inflight.dash[meta.key];
+  });
+  CACHE.inflight.dash[meta.key]=p;
+  return p;
+}
+function fetchRwData(meta=getPeriodCacheMeta()){
+  if(CACHE.rw[meta.key])return Promise.resolve(CACHE.rw[meta.key]);
+  if(CACHE.inflight.rw[meta.key])return CACHE.inflight.rw[meta.key];
+  const epoch=cacheEpoch;
+  const q=meta.dashMode==='bulan'?'&bulan='+meta.bulan:meta.dashMode==='tahun'?'&tahun='+meta.tahun:'';
+  const p=get('action=riwayat'+q).then(r=>{
+    if(epoch===cacheEpoch&&r&&!r.error)CACHE.rw[meta.key]=r;
+    return r;
+  }).finally(()=>{
+    if(CACHE.inflight.rw[meta.key]===p)delete CACHE.inflight.rw[meta.key];
+  });
+  CACHE.inflight.rw[meta.key]=p;
+  return p;
+}
+function prefetchActiveData(){
+  if(!PIN||!D)return;
+  const meta=getPeriodCacheMeta();
+  fetchDashData(meta).catch(()=>{});
+  fetchRwData(meta).catch(()=>{});
+}
 
 function loadFreqStore(){
   try{return JSON.parse(LS.kasFreq||'{"cat":{},"sub":{}}')}catch(e){return {cat:{},sub:{}}}
@@ -951,11 +1008,13 @@ function applyInitData(res,targetPage=null){
   }
   const dest=targetPage||defaultStartPage();
   go(dest);
+  if(dest!=='home'&&dest!=='rw')prefetchActiveData();
 }
 
 async function syncInitInBackground(){
   if(!PIN)return;
   try{
+    const prevJson=D?JSON.stringify(D):'';
     const res=await get('action=init');
     if(!res||res.error){
       if(res&&res.error==='PIN salah'){
@@ -967,10 +1026,15 @@ async function syncInitInBackground(){
     }
     D=res;
     saveInitCache(res);
-    clearDataCache();
     nm();if(page!=='set')syncSubBudgetDraft();drawWho();
     if(!sc)sc=cats('Keluar')[0]||'';
-    if(page==='home'||page==='set')render();
+    if(JSON.stringify(D)!==prevJson){
+      clearDataCache();
+      if(page==='home'||page==='set')render();
+      else if(page!=='rw')prefetchActiveData();
+    }else if(page!=='home'&&page!=='rw'){
+      prefetchActiveData();
+    }
   }catch(e){}
 }
 
@@ -982,7 +1046,9 @@ async function loadInitWithPin(btn=null){
     if(!sc)sc=cats('Keluar')[0]||'';
     const draft=loadDraft();
     if(draft)rows=draft;else newRow();
-    go(defaultStartPage());
+    const dest=defaultStartPage();
+    go(dest);
+    if(dest!=='home'&&dest!=='rw')prefetchActiveData();
     syncInitInBackground();
     return;
   }
@@ -1067,6 +1133,7 @@ const upd=r=>{
   if(r.subBudget||(r.init&&r.init.subBudget))syncSubBudgetDraft();
   saveInitCache(D);
   clearDataCache();
+  if(page!=='home'&&page!=='rw')prefetchActiveData();
 };
 
 function drawWho(){
@@ -1474,22 +1541,16 @@ function filterByPeriodList(list){
 async function home(){
   M.innerHTML=perBar(`<div class="bar-sp"></div><button type="button" class="bt" data-go="input">+ Catat Transaksi</button>`)+'<p class="mu" id="hm">Memuat ringkasan...</p>';
   bindPer();
-  const dashMode=P.mode==='rentang'?'semua':P.mode;
-  const key=`${dashMode}|${P.bulan}|${P.tahun}`;
-  const rwKey=`${dashMode}|${P.bulan}|${P.tahun}`;
+  const meta=getPeriodCacheMeta();
 
-  let r=CACHE.dash[key];
-  let rw=CACHE.rw[rwKey];
+  let r,rw;
   try{
-    if(!r)r=await get(`action=dashboard&mode=${dashMode}&bulan=${P.bulan}&tahun=${P.tahun}`);
-    if(!r.error&&!rw){
-      const q=dashMode==='bulan'?'&bulan='+P.bulan:dashMode==='tahun'?'&tahun='+P.tahun:'';
-      rw=await get('action=riwayat'+q);
-      if(!rw.error)CACHE.rw[rwKey]=rw;
-    }
+    const [dashRes,rwRes]=await Promise.allSettled([fetchDashData(meta),fetchRwData(meta)]);
+    if(dashRes.status==='rejected'){throw dashRes.reason}
+    r=dashRes.value;
+    rw=rwRes.status==='fulfilled'?rwRes.value:null;
   }catch(e){$('#hm').textContent='Gagal memuat data dashboard';return}
-  if(r.error){$('#hm').textContent=r.error;return}
-  CACHE.dash[key]=r;
+  if(!r||r.error){$('#hm').textContent=(r&&r.error)||'Gagal memuat data dashboard';return}
 
   let rFinal=r;
   let rwFinal=rw;
@@ -2248,15 +2309,12 @@ async function riwayat(){
     };
   });
 
-  const apiMode=P.mode==='rentang'?'semua':P.mode;
-  const key=`${apiMode}|${P.bulan}|${P.tahun}`;
-  if(CACHE.rw[key])return applyRwData(CACHE.rw[key]);
+  const meta=getPeriodCacheMeta();
+  if(CACHE.rw[meta.key])return applyRwData(CACHE.rw[meta.key]);
 
-  const q=apiMode==='bulan'?'&bulan='+P.bulan:apiMode==='tahun'?'&tahun='+P.tahun:'';
   let r;
-  try{r=await get('action=riwayat'+q)}catch(e){$('#rwList').innerHTML='<p class="out">Gagal memuat riwayat</p>';return}
-  if(r.error){$('#rwList').innerHTML='<p class="out">'+esc(r.error)+'</p>';return}
-  CACHE.rw[key]=r;
+  try{r=await fetchRwData(meta)}catch(e){$('#rwList').innerHTML='<p class="out">Gagal memuat riwayat</p>';return}
+  if(!r||r.error){$('#rwList').innerHTML='<p class="out">'+esc((r&&r.error)||'Gagal memuat riwayat')+'</p>';return}
   applyRwData(r);
 }
 
