@@ -349,16 +349,37 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
 .pin-pad button:active{background:var(--pr-bg);border-color:var(--pr);transform:scale(.97)}
 .pin-err{color:var(--out);font-size:12.5px;font-weight:600;min-height:18px;margin-top:4px}
 
-/* Global Busy / Loading Banner + Spinner */
-#busyBar{
-  position:fixed;top:calc(var(--hd-h) + env(safe-area-inset-top,0px) + 10px);left:50%;
-  transform:translateX(-50%);z-index:75;
-  background:var(--cd);color:var(--tx);border:1px solid var(--pr);
-  padding:9px 16px;border-radius:99px;box-shadow:0 10px 28px rgba(0,0,0,.22);
-  display:none;align-items:center;gap:9px;font-size:13px;font-weight:600;
-  max-width:92%;
+/* Pop-up Status Proses / Berhasil / Gagal Terpusat */
+#statusPop{
+  position:fixed;inset:0;z-index:90;
+  background:rgba(15,23,42,.48);backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);
+  display:none;align-items:center;justify-content:center;padding:20px;
 }
-#busyBar.show{display:flex}
+#statusPop.show{display:flex}
+.st-box{
+  width:100%;max-width:340px;border-radius:18px;padding:22px 20px;text-align:center;
+  display:flex;flex-direction:column;align-items:center;gap:12px;
+  box-shadow:0 20px 50px rgba(0,0,0,.35);border:2px solid transparent;
+  animation:popIn .16s ease;transition:background-color .2s,border-color .2s,color .2s;
+}
+@keyframes popIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+.st-box.is-loading{background:#fef08a;border-color:#ca8a04;color:#422006}
+.st-box.is-ok{background:#bbf7d0;border-color:#16a34a;color:#052e16}
+.st-box.is-err{background:#fecaca;border-color:#dc2626;color:#450a0a}
+.st-ico{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;flex:none}
+.st-box.is-ok .st-ico{background:#16a34a;color:#fff}
+.st-box.is-err .st-ico{background:#dc2626;color:#fff}
+.st-spin{
+  width:42px;height:42px;border-radius:50%;
+  border:4px solid rgba(66,32,6,.2);border-top-color:#713f12;
+  animation:sp .7s linear infinite;
+}
+.st-ico svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.st-msg{font-size:15px;font-weight:700;line-height:1.45;word-break:break-word}
+.st-close{
+  border:1.5px solid currentColor;background:rgba(255,255,255,.55);color:inherit;
+  border-radius:10px;padding:7px 16px;font-size:13px;font-weight:700;margin-top:2px;
+}
 .spin{
   width:15px;height:15px;border-radius:50%;
   border:2.2px solid var(--pr-bg);border-top-color:var(--pr);
@@ -572,10 +593,13 @@ h3{margin:0 0 12px;font-size:15px;font-weight:700;display:flex;align-items:cente
   </div>
 </div>
 
-<!-- Indikator Proses / Loading Global -->
-<div id="busyBar" role="status" aria-live="polite">
-  <span class="spin"></span>
-  <span id="busyText">Sedang memproses...</span>
+<!-- Pop-up Status Proses / Berhasil / Gagal di Tengah Layar -->
+<div id="statusPop" role="status" aria-live="polite">
+  <div class="st-box is-loading" id="statusBox">
+    <div class="st-ico" id="statusIco"><span class="st-spin"></span></div>
+    <div class="st-msg" id="statusText">Sedang memproses...</div>
+    <button type="button" class="st-close" id="statusClose" style="display:none">Tutup</button>
+  </div>
 </div>
 
 <div id="app">
@@ -843,12 +867,47 @@ function getTopSubs(jenis,kat,limit=5){
   }).slice(0,limit);
 }
 
-// Helper indikator loading saat transaksi/pengaturan dikirim ke Google Sheets
+// Helper pop-up status terpusat (Kuning=proses, Hijau=berhasil, Merah=gagal)
+let statusTimer=null;
+let statusMode='';
+let activeActionOutcome=null;
+const ICO_OK='<svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>';
+const ICO_ERR='<svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+
+function hideStatusPop(){
+  clearTimeout(statusTimer);
+  statusMode='';
+  $('#statusPop').classList.remove('show');
+}
+
+function showStatusPop(mode,msg,duration=0){
+  clearTimeout(statusTimer);
+  statusMode=mode;
+  const pop=$('#statusPop'),box=$('#statusBox'),ico=$('#statusIco'),txt=$('#statusText'),cls=$('#statusClose');
+  box.className='st-box '+(mode==='ok'?'is-ok':mode==='err'?'is-err':'is-loading');
+  ico.innerHTML=mode==='ok'?ICO_OK:mode==='err'?ICO_ERR:'<span class="st-spin"></span>';
+  txt.textContent=msg;
+  cls.style.display=mode==='err'?'inline-block':'none';
+  pop.classList.add('show');
+  if(mode==='ok'){
+    statusTimer=setTimeout(hideStatusPop,duration||1700);
+  }else if(mode==='err'&&duration>0){
+    statusTimer=setTimeout(hideStatusPop,duration);
+  }
+}
+
+$('#statusClose').onclick=hideStatusPop;
+$('#statusPop').onclick=e=>{
+  if(statusMode==='loading')return;
+  if(e.target.id==='statusPop'||e.target.closest('#statusBox'))hideStatusPop();
+};
+
+function actionOk(msg,duration=1700){activeActionOutcome={mode:'ok',msg,duration}}
+function actionErr(msg,duration=0){activeActionOutcome={mode:'err',msg,duration}}
+
 function setBusy(on,msg='Sedang menyimpan ke Google Sheets...',btn=null,btnLabel='Menyimpan...'){
   isBusy=on;
-  const bar=$('#busyBar');
-  $('#busyText').textContent=msg;
-  bar.classList.toggle('show',on);
+  if(on)showStatusPop('loading',msg);
   if(btn){
     if(on){
       btn.dataset.origHtml=btn.innerHTML;
@@ -864,11 +923,18 @@ function setBusy(on,msg='Sedang menyimpan ke Google Sheets...',btn=null,btnLabel
 async function runAction(opts,fn){
   if(isBusy)return;
   const {msg='Sedang menyimpan...',btn=null,btnLabel='Menyimpan...'}=opts||{};
+  activeActionOutcome=null;
   setBusy(true,msg,btn,btnLabel);
   try{
     return await fn();
+  }catch(err){
+    activeActionOutcome={mode:'err',msg:'Terjadi kesalahan. Silakan coba lagi.',duration:0};
   }finally{
+    const outcome=activeActionOutcome;
+    activeActionOutcome=null;
     setBusy(false,msg,btn,btnLabel);
+    if(outcome)showStatusPop(outcome.mode,outcome.msg,outcome.duration);
+    else hideStatusPop();
   }
 }
 
@@ -1058,6 +1124,7 @@ async function loadInitWithPin(btn=null){
     try{res=await get('action=init')}catch(e){
       if($('#pinOv').classList.contains('show'))$('#pinErr').textContent='Gagal terhubung ke server. Cek internet Anda.';
       else M.innerHTML='<div class="card"><p class="out" style="margin:0">Tidak bisa terhubung ke server. Periksa koneksi internet lalu muat ulang halaman.</p></div>';
+      actionErr('Gagal terhubung ke server. Cek internet Anda.');
       return;
     }
     if(res.error){
@@ -1068,12 +1135,14 @@ async function loadInitWithPin(btn=null){
       }else{
         hidePinScreen();
         M.innerHTML='<div class="card"><p class="out" style="margin:0">'+esc(res.error)+'</p></div>';
+        actionErr(res.error);
       }
       return;
     }
     LS.kasPin=PIN;
     hidePinScreen();
     applyInitData(res,defaultStartPage());
+    if(btn)actionOk('PIN terverifikasi, data dimuat',1100);
   });
 }
 
@@ -1744,9 +1813,9 @@ async function sendTf(btn){
   await runAction({msg:'Menyimpan transfer...',btn,btnLabel:'Mengirim Transfer...'},async()=>{
     try{
       const r=await post({action:'saveTransfer',inputter:who,tanggal:$('#tft').value,dari:d,ke:k,jumlah:tf.jumlah,catatan:$('#tfc').value});
-      if(r.error)return toast(r.error);
-      upd(r);tf.jumlah=0;inputP();toast('Transfer berhasil disimpan');
-    }catch(e){toast('Gagal terhubung ke server')}
+      if(r.error)return actionErr(r.error);
+      upd(r);tf.jumlah=0;inputP();actionOk('Transfer berhasil disimpan');
+    }catch(e){actionErr('Gagal terhubung ke server')}
   });
 }
 
@@ -1767,9 +1836,9 @@ async function saveAll(b){
         inputter:who,
         rows:use.map(r=>({tanggal:r.tgl,jenis:r.jenis,rekening:D.rekening[r.rek].nama,kategori:r.kat,sub:r.sub,jumlah:Number(r.jumlah),catatan:r.cat}))
       });
-      if(r.error)toast(r.error);
-      else{recordUsageFreq(use.map(u=>({jenis:u.jenis,kategori:u.kat,sub:u.sub})));upd(r);rows=[];LS.removeItem('kasDraft');newRow();toast(r.saved+' transaksi tersimpan ke Google Sheets')}
-    }catch(e){toast('Gagal terhubung, draf tetap tersimpan lokal')}
+      if(r.error)actionErr(r.error);
+      else{recordUsageFreq(use.map(u=>({jenis:u.jenis,kategori:u.kat,sub:u.sub})));upd(r);rows=[];LS.removeItem('kasDraft');newRow();actionOk(r.saved+' transaksi tersimpan ke Google Sheets')}
+    }catch(e){actionErr('Gagal terhubung, draf tetap tersimpan lokal')}
   });
   inputP();
 }
@@ -2163,12 +2232,14 @@ function openEditModal(item){
       if(dari===ke)return toast('Rekening asal dan tujuan harus berbeda');
       if(!(jumlah>0))return toast('Nominal harus lebih dari 0');
       await runAction({msg:'Menyimpan perubahan transfer...',btn:$('#edSaveTf'),btnLabel:'Menyimpan...'},async()=>{
-        const res=await post({
-          action:'editTransfer',id:item.id,tanggal:$('#edTgl').value,
-          dari,ke,jumlah,catatan:$('#edCat').value.trim()
-        });
-        if(res.error)return toast(res.error);
-        upd(res);$('#editModal').classList.remove('show');riwayat();toast('Transfer berhasil diperbarui');
+        try{
+          const res=await post({
+            action:'editTransfer',id:item.id,tanggal:$('#edTgl').value,
+            dari,ke,jumlah,catatan:$('#edCat').value.trim()
+          });
+          if(res.error)return actionErr(res.error);
+          upd(res);$('#editModal').classList.remove('show');riwayat();actionOk('Transfer berhasil diperbarui');
+        }catch(e){actionErr('Gagal terhubung ke server')}
       });
     };
   }else{
@@ -2206,13 +2277,15 @@ function openEditModal(item){
       if(!(jumlah>0))return toast('Nominal harus lebih dari 0');
       if(kat==='Lainnya'&&!cat)return toast('Catatan wajib untuk kategori Lainnya');
       await runAction({msg:'Menyimpan perubahan transaksi...',btn:$('#edSaveTrx'),btnLabel:'Menyimpan...'},async()=>{
-        const res=await post({
-          action:'editTrx',id:item.id,tanggal:$('#edTgl').value,
-          jenis:$('#edJenis').value,rekening:$('#edRek').value,
-          kategori:kat,sub:$('#edSub').value,jumlah,catatan:cat
-        });
-        if(res.error)return toast(res.error);
-        upd(res);$('#editModal').classList.remove('show');riwayat();toast('Transaksi berhasil diperbarui');
+        try{
+          const res=await post({
+            action:'editTrx',id:item.id,tanggal:$('#edTgl').value,
+            jenis:$('#edJenis').value,rekening:$('#edRek').value,
+            kategori:kat,sub:$('#edSub').value,jumlah,catatan:cat
+          });
+          if(res.error)return actionErr(res.error);
+          upd(res);$('#editModal').classList.remove('show');riwayat();actionOk('Transaksi berhasil diperbarui');
+        }catch(e){actionErr('Gagal terhubung ke server')}
       });
     };
   }
@@ -2657,9 +2730,11 @@ function settings(){
   $('#btnSaveGold').onclick=async()=>{
     const harga=parseNum($('#goldPriceInp').value);
     await runAction({msg:'Memperbarui harga emas...',btn:$('#btnSaveGold'),btnLabel:'Updating...'},async()=>{
-      const res=await post({action:'saveGoldPrice',hargaEmas:harga});
-      if(res.error)return toast(res.error);
-      upd(res);settings();toast('Harga emas per gram diperbarui');
+      try{
+        const res=await post({action:'saveGoldPrice',hargaEmas:harga});
+        if(res.error)return actionErr(res.error);
+        upd(res);settings();actionOk('Harga emas per gram diperbarui');
+      }catch(e){actionErr('Gagal terhubung ke server')}
     });
   };
 
@@ -2683,10 +2758,12 @@ function settings(){
       payload.nilai=parseNum($('#astNilai').value);
     }
     await runAction({msg:'Menyimpan data aset...',btn:$('#btnSaveAsset'),btnLabel:'Menyimpan...'},async()=>{
-      const res=await post(payload);
-      if(res.error)return toast(res.error);
-      editingAssetId='';
-      upd(res);settings();toast('Data aset tersimpan');
+      try{
+        const res=await post(payload);
+        if(res.error)return actionErr(res.error);
+        editingAssetId='';
+        upd(res);settings();actionOk('Data aset tersimpan');
+      }catch(e){actionErr('Gagal terhubung ke server')}
     });
   };
 
@@ -2705,10 +2782,12 @@ M.onclick=async e=>{
   if(t.dataset.delAset){
     if(!confirm('Hapus item aset ini?'))return;
     await runAction({msg:'Menghapus item aset...',btn:t,btnLabel:''},async()=>{
-      const res=await post({action:'deleteAsset',id:t.dataset.delAset});
-      if(res.error)return toast(res.error);
-      if(editingAssetId===t.dataset.delAset)editingAssetId='';
-      upd(res);settings();toast('Item aset dihapus');
+      try{
+        const res=await post({action:'deleteAsset',id:t.dataset.delAset});
+        if(res.error)return actionErr(res.error);
+        if(editingAssetId===t.dataset.delAset)editingAssetId='';
+        upd(res);settings();actionOk('Item aset dihapus');
+      }catch(e){actionErr('Gagal terhubung ke server')}
     });
     return;
   }
@@ -2744,17 +2823,21 @@ M.onclick=async e=>{
   if(t.dataset.id){
     if(!confirm('Hapus data transaksi ini secara permanen?'))return;
     await runAction({msg:'Menghapus data...',btn:t,btnLabel:''},async()=>{
-      const x=await post({action:'delete',sheet:t.dataset.s,id:t.dataset.id});
-      if(x.error)return toast(x.error);
-      upd(x);riwayat();toast('Data berhasil dihapus');
+      try{
+        const x=await post({action:'delete',sheet:t.dataset.s,id:t.dataset.id});
+        if(x.error)return actionErr(x.error);
+        upd(x);riwayat();actionOk('Data berhasil dihapus');
+      }catch(e){actionErr('Gagal terhubung ke server')}
     });
     return;
   }
   if(t.dataset.hs){
     await runAction({msg:'Memperbarui status sub-kategori...',btn:t,btnLabel:'Proses...'},async()=>{
-      const x=await post({action:'setSub',kategori:sc,sub:t.dataset.hs,status:t.dataset.st});
-      if(x.error)return toast(x.error);
-      upd(x);settings();toast('Status sub-kategori diperbarui');
+      try{
+        const x=await post({action:'setSub',kategori:sc,sub:t.dataset.hs,status:t.dataset.st});
+        if(x.error)return actionErr(x.error);
+        upd(x);settings();actionOk('Status sub-kategori diperbarui');
+      }catch(e){actionErr('Gagal terhubung ke server')}
     });
     return;
   }
@@ -2785,23 +2868,27 @@ M.onclick=async e=>{
       return Object.keys(m).some(s=>m[s]&&typeof m[s]==='object'&&Array.isArray(m[s].items)&&m[s].items.length);
     });
     await runAction({msg:'Menyimpan budget bulanan...',btn:t,btnLabel:'Menyimpan...'},async()=>{
-      const x=await post({action:'saveBudget',budget:b,subBudget:subBudgetDraft});
-      if(x.error)return toast(x.error);
-      const srvSub=x.subBudget||{};
-      const dropped=sentNestedCats.filter(k=>!srvSub[k]||!Object.keys(srvSub[k]).some(s=>srvSub[k][s]&&Array.isArray(srvSub[k][s].items)));
-      upd(x);
-      settings();
-      if(dropped.length){
-        alert('Total budget tersimpan, tetapi rincian (+ Rinci) pada kategori: '+dropped.join(', ')+' belum tersimpan di server.\n\nPastikan kode Code.gs terbaru sudah di-copy ke Google Apps Script lalu pilih Deploy > Manage deployments > Edit > New version > Deploy.');
-      }else{
-        toast('Budget bulanan tersimpan');
-      }
+      try{
+        const x=await post({action:'saveBudget',budget:b,subBudget:subBudgetDraft});
+        if(x.error)return actionErr(x.error);
+        const srvSub=x.subBudget||{};
+        const dropped=sentNestedCats.filter(k=>!srvSub[k]||!Object.keys(srvSub[k]).some(s=>srvSub[k][s]&&Array.isArray(srvSub[k][s].items)));
+        upd(x);
+        settings();
+        if(dropped.length){
+          actionErr('Total tersimpan, tetapi rincian (+ Rinci) pada: '+dropped.join(', ')+' belum tersimpan di server. Pastikan Code.gs terbaru sudah di-deploy (New version) di Google Apps Script.');
+        }else{
+          actionOk('Budget bulanan tersimpan');
+        }
+      }catch(e){actionErr('Gagal terhubung ke server')}
     });
   }else if(a==='as'){
     const n=$('#nsn').value.trim();if(!n)return toast('Isi nama sub-kategori');
     await runAction({msg:'Menambahkan sub-kategori...',btn:t,btnLabel:'Menambahkan...'},async()=>{
-      const x=await post({action:'addSub',kategori:sc,sub:n,kelompok:$('#nsk')?$('#nsk').value:''});
-      if(x.error)return toast(x.error);upd(x);settings();toast('Sub-kategori ditambahkan');
+      try{
+        const x=await post({action:'addSub',kategori:sc,sub:n,kelompok:$('#nsk')?$('#nsk').value:''});
+        if(x.error)return actionErr(x.error);upd(x);settings();actionOk('Sub-kategori ditambahkan');
+      }catch(e){actionErr('Gagal terhubung ke server')}
     });
   }
 };
@@ -2815,8 +2902,10 @@ M.onchange=async e=>{
   if(t.id==='sck'){sc=t.value;return settings()}
   if(t.dataset.kel){
     await runAction({msg:'Mengubah kelompok kategori...'},async()=>{
-      const x=await post({action:'setSub',kategori:sc,sub:t.dataset.kel,kelompok:t.value});
-      if(x.error)toast(x.error);else{upd(x);toast('Kelompok kategori diubah')}
+      try{
+        const x=await post({action:'setSub',kategori:sc,sub:t.dataset.kel,kelompok:t.value});
+        if(x.error)actionErr(x.error);else{upd(x);actionOk('Kelompok kategori diubah')}
+      }catch(e){actionErr('Gagal terhubung ke server')}
     });
     return;
   }
