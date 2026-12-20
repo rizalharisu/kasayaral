@@ -1905,12 +1905,22 @@ function buildTotalCategoryChartCard(list){
 
   const maxVal=Math.max(1,...summary.map(s=>Math.max(s.keluar,s.masuk,s.transfer)));
   const n=summary.length;
-  const firstLen=Math.min(22,String(summary[0].kategori||'').length);
-  const maxLen=Math.min(22,Math.max(...summary.map(s=>String(s.kategori||'').length)));
-  const W=620,baseY=174,plotH=128,lblY=baseY+14;
-  const padLeft=Math.max(24,Math.min(78,Math.round(firstLen*4.4)));
-  const padRight=14;
-  const H=Math.max(238,Math.min(286,Math.round(lblY+16+maxLen*3.5)));
+  const labels=summary.map(item=>item.kategori.length>22?item.kategori.slice(0,21)+'…':item.kategori);
+  const estWidth=s=>String(s||'').length*6.5;
+  const W=620,baseY=174,plotH=128;
+  const horizPad=14,horizGw=(W-horizPad*2)/n;
+  const needsTilt=!labels.every((lbl,i)=>{
+    const w=estWidth(lbl);
+    if((i===0||i===n-1)&&horizPad+horizGw/2-w/2<4)return false;
+    if(i>0&&(estWidth(labels[i-1])+w)/2+10>horizGw)return false;
+    return w+8<=horizGw;
+  });
+  const firstLen=Math.min(22,labels[0].length);
+  const maxLen=Math.min(22,Math.max(...labels.map(s=>s.length)));
+  const padLeft=needsTilt?Math.max(24,Math.min(78,Math.round(firstLen*4.4))):horizPad;
+  const padRight=horizPad;
+  const lblY=needsTilt?(baseY+14):196;
+  const H=needsTilt?Math.max(238,Math.min(286,Math.round(lblY+16+maxLen*3.5))):212;
   const gw=(W-padLeft-padRight)/n;
   const bw=Math.min(24,Math.max(7,gw*0.36));
 
@@ -1941,7 +1951,7 @@ function buildTotalCategoryChartCard(list){
         const yK=baseY-hK;
         const yM=baseY-hM;
         const yT=baseY-hT;
-        const fullLbl=item.kategori.length>22?item.kategori.slice(0,21)+'…':item.kategori;
+        const fullLbl=labels[i];
         const tipTxt=isTrf
           ?`Transfer: Rp ${fm(item.transfer)} (${item.count}x)`
           :`${item.kategori}: Keluar Rp ${fm(item.keluar)} · Masuk Rp ${fm(item.masuk)}`;
@@ -1955,7 +1965,7 @@ function buildTotalCategoryChartCard(list){
               <rect x="${(cx+1).toFixed(1)}" y="${yM.toFixed(1)}" width="${bw.toFixed(1)}" height="${hM.toFixed(1)}" rx="2.5" fill="var(--inc)"/>
               ${item.masuk>0?`<text x="${(cx+bw/2+1).toFixed(1)}" y="${Math.max(26,yM-4).toFixed(1)}" font-size="9" font-weight="700" text-anchor="middle" fill="var(--inc)">${jtShort(item.masuk)}</text>`:''}`
           }
-          <text x="${cx.toFixed(1)}" y="${lblY}" font-size="${n>9?'10':'10.5'}" font-weight="600" text-anchor="end" fill="var(--mu)" transform="rotate(-35 ${cx.toFixed(1)} ${lblY})">${esc(fullLbl)}</text>
+          <text x="${cx.toFixed(1)}" y="${lblY}" font-size="${needsTilt?(n>9?'10':'10.5'):'10.5'}" font-weight="600" text-anchor="${needsTilt?'end':'middle'}" fill="var(--mu)"${needsTilt?` transform="rotate(-35 ${cx.toFixed(1)} ${lblY})"`:''}>${esc(fullLbl)}</text>
         </g>`;
       }).join('')}
     </svg>
@@ -2770,9 +2780,22 @@ M.onclick=async e=>{
       const raw=x.value.replace(/\D/g,'');
       b[x.dataset.b]=raw===''?'':Number(raw);
     });
+    const sentNestedCats=Object.keys(subBudgetDraft).filter(k=>{
+      const m=subBudgetDraft[k]||{};
+      return Object.keys(m).some(s=>m[s]&&typeof m[s]==='object'&&Array.isArray(m[s].items)&&m[s].items.length);
+    });
     await runAction({msg:'Menyimpan budget bulanan...',btn:t,btnLabel:'Menyimpan...'},async()=>{
       const x=await post({action:'saveBudget',budget:b,subBudget:subBudgetDraft});
-      if(x.error)return toast(x.error);upd(x);toast('Budget bulanan tersimpan');
+      if(x.error)return toast(x.error);
+      const srvSub=x.subBudget||{};
+      const dropped=sentNestedCats.filter(k=>!srvSub[k]||!Object.keys(srvSub[k]).some(s=>srvSub[k][s]&&Array.isArray(srvSub[k][s].items)));
+      upd(x);
+      settings();
+      if(dropped.length){
+        alert('Total budget tersimpan, tetapi rincian (+ Rinci) pada kategori: '+dropped.join(', ')+' belum tersimpan di server.\n\nPastikan kode Code.gs terbaru sudah di-copy ke Google Apps Script lalu pilih Deploy > Manage deployments > Edit > New version > Deploy.');
+      }else{
+        toast('Budget bulanan tersimpan');
+      }
     });
   }else if(a==='as'){
     const n=$('#nsn').value.trim();if(!n)return toast('Isi nama sub-kategori');
